@@ -559,8 +559,8 @@ const REGS = [
  {i:8, n:"Temperatura",    acc:"RO", grp:"DATA", div:10, u:"°C"},
  {i:9, n:"RPM",            acc:"RO", grp:"DATA", u:"rpm"},
  {i:10,n:"PPM",            acc:"RO", grp:"DATA", u:"ppm"},
- {i:11,n:"AUX ADC",        acc:"RO", grp:"DATA"},
- {i:12,n:"AUX VAL",        acc:"RO", grp:"DATA"},
+ {i:11,n:"Vaux",           acc:"RO", grp:"DATA", div:1000, dec:3, u:"V"},
+ {i:12,n:"Angle",          acc:"RO", grp:"DATA", div:10, dec:1, u:"°"},
  {i:13,n:"PAN_POT ADC",    acc:"RO", grp:"DATA"},
  {i:14,n:"PAN_DIR ADC",    acc:"RO", grp:"DATA"},
  {i:15,n:"SPDTYP",         acc:"RW", grp:"MOTOR", ee:1, ctl:"enum", en:E_SPDTYP},
@@ -619,7 +619,7 @@ function log(msg,cls="i"){
 }
 function fmt(reg, raw){
   if(reg.en) return reg.en[raw] ?? raw;
-  if(reg.div) return (raw/reg.div).toFixed(reg.div>=100?2:1);
+  if(reg.div) return (raw/reg.div).toFixed(reg.dec ?? (reg.div>=100?2:1));
   return String(raw);
 }
 
@@ -717,10 +717,18 @@ function buildReadouts(){
      `<div class="ro-card"><div class="qlabel">${r.n}${r.u?` <span style="color:var(--dimmer)">${r.u}</span>`:""}</div>
       <div class="v mono" id="rd${i}">–</div></div>`);
   });
-  // Vaux: misura derivata da AUX ADC (reg 11), stessa scala del firmware (5 V = 3200)
+  // Vaux: reg 11 in mV -> V (3 decimali)
   c.insertAdjacentHTML("beforeend",
    `<div class="ro-card"><div class="qlabel">Vaux <span style="color:var(--dimmer)">V</span></div>
     <div class="v mono" id="rdVaux">–</div></div>`);
+  // PPR (reg 18): sotto RPM nella griglia a 2 colonne
+  c.insertAdjacentHTML("beforeend",
+   `<div class="ro-card"><div class="qlabel">PPR</div>
+    <div class="v mono" id="rdPpr">–</div></div>`);
+  // Angle: reg 12 / 10 -> gradi (0–360°, 1 decimale)
+  c.insertAdjacentHTML("beforeend",
+   `<div class="ro-card"><div class="qlabel">Angle <span style="color:var(--dimmer)">°</span></div>
+    <div class="v mono" id="rdAngle">–</div></div>`);
 }
 function buildGroups(){
   const c=$("#groups"); c.innerHTML="";
@@ -782,7 +790,9 @@ function refreshUI(){
     if(cur){ const u=r.u?` <small>${r.u}</small>`:""; cur.innerHTML=fmt(r,values[r.i])+u; }
   });
   READOUTS.forEach(i=>{ const el=$("#rd"+i); if(el) el.textContent=fmt(REGS[i],values[i]); });
-  { const vx=$("#rdVaux"); if(vx) vx.textContent=vaux().toFixed(2); }
+  { const vx=$("#rdVaux"); if(vx) vx.textContent=vaux().toFixed(3); }
+  { const pp=$("#rdPpr"); if(pp) pp.textContent=values[18]; }
+  { const an=$("#rdAngle"); if(an) an.textContent=(values[12]/10).toFixed(1); }
   // quick panel (non sovrascrive mentre l'utente trascina lo slider)
   setTg($("#tgPwr"), values[0]);
   setTg($("#tgRun"), values[1]);
@@ -884,7 +894,7 @@ function readLogInt(){
   return (Number.isFinite(v) && v>0) ? v : 0;
 }
 
-function vaux(){ return values[11]*5/3200; }   // AUX ADC -> V (come firmware)
+function vaux(){ return values[11]/1000; }      // reg 11: mV -> V
 function pad(n,w=2){ return String(n).padStart(w,"0"); }
 function tsStr(d){
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} `+
@@ -1025,13 +1035,14 @@ const CH_SERIES = [
   {k:"pow",  n:"Potenza",     u:"W",   d:1, get:()=>values[7]/10},
   {k:"temp", n:"Temperatura", u:"°C",  d:1, get:()=>values[8]/10},
   {k:"rpm",  n:"RPM",         u:"rpm", d:0, get:()=>values[9]},
-  {k:"vaux", n:"Vaux",        u:"V",   d:2, get:()=>vaux()},
+  {k:"vaux", n:"Vaux",        u:"V",   d:3, get:()=>vaux()},
+  {k:"angle",n:"Angle",       u:"°",   d:1, get:()=>values[12]/10},
   {k:"duty", n:"Duty",        u:"%",   d:1, get:()=>values[3]/10},
   {k:"fr",   n:"FR",          u:"",    d:0, get:()=>values[2], step:true, cats:{0:"Low",1:"Hi",2:"HiZ"}},
 ];
 const CH_PAL = {
-  dark :["#3987e5","#d95926","#199e70","#c98500","#d55181","#008300","#9085e9","#e66767"],
-  light:["#2a78d6","#eb6834","#1baf7a","#eda100","#e87ba4","#008300","#4a3aa7","#e34948"],
+  dark :["#3987e5","#d95926","#199e70","#c98500","#d55181","#008300","#14b8c4","#9085e9","#e66767"],
+  light:["#2a78d6","#eb6834","#1baf7a","#eda100","#e87ba4","#008300","#0e8f9c","#4a3aa7","#e34948"],
 };
 const CH_KEEP_MS = 600000 + 5000;   // memoria: 10 min (+ margine)
 const CH_GAP_MS  = 3000;            // oltre: linea interrotta (es. disconnessione)
